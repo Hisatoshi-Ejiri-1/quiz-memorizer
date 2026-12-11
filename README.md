@@ -13,7 +13,7 @@ Gemini（AI）との対話を通じて、自分自身の学習・暗記用に作
 
 ## 📸 スクリーンショット
 
-<img width="1534" height="853" alt="暗記カードの学習画面" src="docs/screenshot.png" />
+<img width="1535" height="858" alt="暗記カードの学習画面" src="docs/screenshot.png" />
 
 
 ---

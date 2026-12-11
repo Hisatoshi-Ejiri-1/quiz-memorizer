@@ -6,7 +6,7 @@
 <title>暗記カード</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hina+Mincho&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hina+Mincho&family=Zen+Kaku+Gothic+New:wght@500&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #FFFFFF;
@@ -18,13 +18,14 @@
     --red: #D0605E;
     --ok: #5E8F74;
     --mincho: "Hina Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+    --gothic: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font-family: var(--mincho); font-size: 16px; line-height: 1.9; letter-spacing: .08em;
   }
-  main { max-width: 640px; margin: 0 auto; padding: 36px 24px 120px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 6vw 120px; }
 
   header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 64px; }
   h1 { font-weight: 400; font-size: 1.6rem; color: #777; margin: 0; letter-spacing: .12em; }
@@ -70,7 +71,7 @@
   /* 問題 */
   .qcard { }
   .meta { display: flex; justify-content: space-between; align-items: center; color: var(--pale); font-size: 14px; }
-  .question { font-size: 1.7rem; line-height: 1.7; color: var(--strong); margin: 18px 0 48px; min-height: 2.2em; overflow-wrap: anywhere; }
+  .question { font-family: var(--gothic); font-weight: 500; letter-spacing: .04em; font-size: 1.7rem; line-height: 1.7; color: var(--strong); margin: 18px 0 48px; min-height: 2.2em; overflow-wrap: anywhere; }
   .answer-row { display: flex; gap: 20px; align-items: flex-end; }
   .answer-row input { font-size: 1.15rem; }
   .sub-actions { display: flex; align-items: center; gap: 24px; margin-top: 22px; flex-wrap: wrap; font-size: 14px; }
@@ -86,15 +87,11 @@
   .yours { font-size: 14px; color: var(--pale); margin-top: 4px; }
   .next-row { margin-top: 28px; }
 
-  /* 正の字 */
-  .tally { width: 32px; height: 32px; }
-  .tally.mini { width: 18px; height: 18px; flex: none; }
-  .tally path { fill: none; stroke-linecap: round; stroke-width: 3; }
-  .tally .off { stroke: #D6D6D6; stroke-dasharray: 2 3; stroke-width: 2; }
-  .tally .on { stroke: var(--red); }
-  .tally .draw { stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw .45s ease-out forwards; }
-  @keyframes draw { to { stroke-dashoffset: 0; } }
-  @media (prefers-reduced-motion: reduce) { .tally .draw { animation: none; stroke-dashoffset: 0; } }
+  /* 正解回数 */
+  .count { font-size: 14px; color: var(--pale); white-space: nowrap; }
+  .count b { font-weight: 400; font-size: 1.15rem; color: var(--strong); }
+  .count.done b { color: var(--ok); }
+  .count.mini { font-size: 13px; }
 
   .edit-box { margin: 0 0 40px; padding: 6px 20px 20px; background: var(--soft); }
   .edit-box[hidden] { display: none; }
@@ -113,7 +110,7 @@
   .row { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; background: none; border: 0; padding: 16px 0; color: var(--text); }
   .row:hover .row-q { color: var(--strong); }
   .row-text { flex: 1; min-width: 0; }
-  .row-q { display: block; overflow-wrap: anywhere; }
+  .row-q { display: block; font-family: var(--gothic); letter-spacing: .04em; overflow-wrap: anywhere; }
   .row-a { display: block; font-size: 14px; color: var(--pale); overflow-wrap: anywhere; }
   .row.done .row-q { color: var(--pale); }
   .items .edit-box { margin: 0 0 20px; }
@@ -122,7 +119,7 @@
   .data-tools { margin-top: 80px; padding-top: 28px; border-top: 1px solid var(--line); }
   .wrong-list { list-style: none; margin: 0 0 32px; padding: 0; }
   .wrong-list li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .wrong-list .wq { display: block; color: var(--strong); overflow-wrap: anywhere; }
+  .wrong-list .wq { display: block; font-family: var(--gothic); letter-spacing: .04em; color: var(--strong); overflow-wrap: anywhere; }
   .wrong-list .wa { display: block; font-size: 14px; color: var(--red); overflow-wrap: anywhere; }
   .state-actions { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
 
@@ -168,7 +165,7 @@
       <div id="play">
         <div class="meta">
           <span id="progress"></span>
-          <span id="tally-slot" title="正解回数"></span>
+          <span id="tally-slot"></span>
         </div>
         <div class="question" id="question"></div>
 
@@ -301,14 +298,11 @@
     return n !== '' && answersOf(raw).all.some(a => norm(a) === n);
   }
 
-  // ---- 正の字 ----
-  const STROKES = ['M7 7H33', 'M20 7V33', 'M20 20H31', 'M10 18V33', 'M5 33H35'];
-  function tally(count, { mini = false, drawIndex = -1 } = {}) {
-    const paths = STROKES.map((d, i) => {
-      const cls = i < count ? (i === drawIndex ? 'on draw' : 'on') : 'off';
-      return `<path d="${d}" class="${cls}" pathLength="40"/>`;
-    }).join('');
-    return `<svg class="tally${mini ? ' mini' : ''}" viewBox="0 0 40 40" role="img" aria-label="正解 ${count}/${TARGET}">${paths}</svg>`;
+  // ---- 正解回数 ----
+  function tally(count, { mini = false } = {}) {
+    const done = count >= TARGET;
+    if (mini) return `<span class="count mini${done ? ' done' : ''}">${done ? '完了' : `${count} / ${TARGET}`}</span>`;
+    return `<span class="count${done ? ' done' : ''}">正解 <b>${count}</b> / ${TARGET}${done ? '（完了）' : ''}</span>`;
   }
 
   // ---- 画面切り替え ----
@@ -449,7 +443,7 @@
       current.count = Math.min(TARGET, current.count + 1);
       correct++;
       save();
-      $('tally-slot').innerHTML = tally(current.count, { drawIndex: current.count - 1 });
+      $('tally-slot').innerHTML = tally(current.count);
       renderResult('正解', 'ok', 'ok', current.count >= TARGET ? '5回正解したので、この問題は完了です。' : '');
     } else {
       renderResult('不正解', 'ng', '', `あなたの回答：${val}`, penalize());
@@ -475,10 +469,9 @@
 
   function markLearned() {
     if (!current) return;
-    const before = current.count;
     current.count = TARGET;
     save();
-    $('tally-slot').innerHTML = tally(TARGET, { drawIndex: before < TARGET ? TARGET - 1 : -1 });
+    $('tally-slot').innerHTML = tally(TARGET);
     $('btn-learned').disabled = true;
     if (!answered) {
       correct++;

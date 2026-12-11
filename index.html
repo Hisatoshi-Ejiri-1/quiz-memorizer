@@ -107,7 +107,9 @@
   .big { font-size: 3.4rem; line-height: 1.2; color: var(--strong); margin: 0 0 6px !important; }
 
   /* 一覧 */
-  .list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; font-size: 14px; }
+  .list-head { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-bottom: 20px; font-size: 14px; }
+  #filter-seg { flex-wrap: wrap; row-gap: 8px; }
+  #filter-seg .fn { font-size: 11px; margin-left: 5px; color: #BBBBBB; }
   .counts { color: var(--pale); }
   .counts strong { color: var(--text); font-weight: 400; }
   .items { list-style: none; margin: 40px 0 0; padding: 0; }
@@ -221,6 +223,11 @@
       <div class="seg" id="filter-seg">
         <button data-filter="all" onclick="setFilter('all')">すべて</button>
         <button data-filter="active" onclick="setFilter('active')">学習中</button>
+        <button data-filter="c0" onclick="setFilter('c0')">0回</button>
+        <button data-filter="c1" onclick="setFilter('c1')">1回</button>
+        <button data-filter="c2" onclick="setFilter('c2')">2回</button>
+        <button data-filter="c3" onclick="setFilter('c3')">3回</button>
+        <button data-filter="c4" onclick="setFilter('c4')">4回</button>
         <button data-filter="done" onclick="setFilter('done')">完了</button>
       </div>
     </div>
@@ -521,16 +528,33 @@
   }
 
   // ---- 一覧 ----
+  const FILTER_LABEL = { all: 'すべて', active: '学習中', c0: '0回', c1: '1回', c2: '2回', c3: '3回', c4: '4回', done: '完了' };
+  function matchesFilter(q) {
+    if (filter === 'all') return true;
+    if (filter === 'active') return isActive(q);
+    if (filter === 'done') return !isActive(q);
+    return q.count === Number(filter.slice(1));
+  }
+  function updateFilterLabels() {
+    const saved = filter;
+    $('filter-seg').querySelectorAll('button').forEach(b => {
+      filter = b.dataset.filter;
+      const n = quizData.filter(matchesFilter).length;
+      b.innerHTML = `${FILTER_LABEL[filter]}<span class="fn">${n}問</span>`;
+    });
+    filter = saved;
+  }
   function setFilter(f) { filter = f; pressed('filter-seg', 'filter', f); renderList(); }
 
   function renderList() {
     const activeN = quizData.filter(isActive).length;
     $('counts').innerHTML = `全 <strong>${quizData.length}</strong> 問（学習中 ${activeN}・完了 ${quizData.length - activeN}）`;
+    updateFilterLabels();
     const ul = $('items');
     ul.innerHTML = '';
     const kw = norm($('search').value);
     const shown = quizData.filter(q =>
-      (filter === 'all' || (filter === 'active' ? isActive(q) : !isActive(q))) &&
+      matchesFilter(q) &&
       (!kw || norm(q.question).includes(kw) || norm(q.answer).includes(kw)));
 
     if (shown.length === 0) {

@@ -107,7 +107,7 @@
   .count { font-size: 14px; color: var(--pale); white-space: nowrap; }
   .count b { font-weight: 400; font-size: 1.15rem; color: var(--strong); }
   .count.done b { color: var(--ok); }
-  .count.mini { font-size: 13px; }
+  .count.mini { font-size: 13px; padding-top: 4px; }
 
   .edit-box { margin: 0 0 40px; padding: 6px 20px 20px; background: var(--soft); }
   .edit-box[hidden] { display: none; }
@@ -124,7 +124,7 @@
   .counts { color: var(--pale); }
   .counts strong { color: var(--text); font-weight: 400; }
   .items { list-style: none; margin: 40px 0 0; padding: 0; }
-  .row { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; background: none; border: 0; padding: 16px 0; color: var(--text); }
+  .row { display: flex; align-items: flex-start; gap: 16px; width: 100%; text-align: left; background: none; border: 0; padding: 16px 0; color: var(--text); }
   .row:hover .row-q { color: var(--strong); }
   .row-text { flex: 1; min-width: 0; }
   .row-q { display: block; font-family: var(--gothic); letter-spacing: .04em; overflow-wrap: anywhere; }
@@ -140,7 +140,7 @@
   .memo { white-space: pre-wrap; font-family: var(--gothic); letter-spacing: .03em; font-size: 15px; line-height: 1.8;
           color: var(--strong); background: var(--soft); padding: 12px 16px; margin: 6px 0 8px; overflow-wrap: anywhere; }
   .memo-label { font-size: 13px; color: var(--pale); }
-  .row-m { display: block; font-size: 13px; color: var(--pale); font-family: var(--gothic); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-m { display: block; font-size: 13px; line-height: 1.8; color: var(--text); font-family: var(--gothic); letter-spacing: .03em; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
   .wrong-list .wm { display: block; font-size: 13px; color: var(--text); font-family: var(--gothic); white-space: pre-wrap; margin-top: 2px; }
   .wrong-list .wq { display: block; font-family: var(--gothic); letter-spacing: .04em; color: var(--strong); overflow-wrap: anywhere; }
   .wrong-list .wa { display: block; font-size: 14px; color: var(--red); overflow-wrap: anywhere; }
@@ -280,7 +280,7 @@
         <button data-filter="done" onclick="setFilter('done')">完了</button>
       </div>
     </div>
-    <input type="text" id="search" placeholder="問題文・答えで検索" oninput="renderList()" aria-label="検索">
+    <input type="text" id="search" placeholder="問題文・答え・メモで検索" oninput="renderList()" aria-label="検索">
     <ul class="items" id="items"></ul>
 
     <div class="data-tools">
@@ -309,7 +309,7 @@
         <textarea id="new-q" rows="2" placeholder="日本の首都は？"></textarea>
         <label for="new-a">正解（複数あるときは「、」や / で区切る。左端が基本の答え）</label>
         <input type="text" id="new-a" placeholder="東京、とうきょう">
-        <label for="new-m">メモ（任意。間違えたときに答えの下に表示されます）</label>
+        <label for="new-m">メモ（任意。回答したあとに答えの下に表示されます）</label>
         <textarea id="new-m" rows="3" placeholder="1868年に江戸から改称。"></textarea>
         <div class="edit-actions">
           <button class="btn" onclick="addQuestion()">登録</button>
@@ -806,12 +806,12 @@
     const t = (text || '').trim();
     if (t) item.memo = t; else delete item.memo;
   }
-  // 間違えたとき（不正解・分からない）だけメモを表示する
+  // 回答したあとにメモを表示する
   let lastWrong = false;
   function renderMemo() {
     const area = $('memo-area');
     area.innerHTML = '';
-    if (!current || !answered || !lastWrong || !current.memo) return;
+    if (!current || !answered || !current.memo) return;
     const lbl = document.createElement('div'); lbl.className = 'memo-label'; lbl.textContent = 'メモ';
     const m = document.createElement('div'); m.className = 'memo'; m.textContent = current.memo;
     area.append(lbl, m);
@@ -896,7 +896,7 @@
     a.textContent = item.answer + (item.bestBuzz != null && item.bestLen === [...item.question].length
       ? `　早押し最速 ${item.bestBuzz}/${item.bestLen}文字` : '');
     text.append(q, a);
-    if (item.memo) { const m = document.createElement('span'); m.className = 'row-m'; m.textContent = 'メモ：' + item.memo.replace(/\s+/g, ' '); text.append(m); }
+    if (item.memo) { const m = document.createElement('span'); m.className = 'row-m'; m.textContent = item.memo; text.append(m); }
     row.append(text);
     row.insertAdjacentHTML('beforeend', tally(item.count, { mini: true }));
     row.onclick = () => { openItem = openItem === item ? null : item; renderList(); };
@@ -909,7 +909,7 @@
         <label>問題文</label><input type="text" data-f="q">
         <label>正解</label><input type="text" data-f="a">
         <label>正解回数（0〜5）</label><input type="number" class="count-input" min="0" max="5" data-f="c">
-        <label>メモ（間違えたときに答えの下に表示されます）</label><textarea rows="5" data-f="m"></textarea>
+        <label>メモ（回答したあとに答えの下に表示されます）</label><textarea rows="5" data-f="m"></textarea>
         <div class="edit-actions">
           <button class="btn small" data-act="save">保存</button>
           <button class="btn small line" data-act="reset">正解回数を0にする</button>

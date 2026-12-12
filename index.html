@@ -140,7 +140,6 @@
   .memo { white-space: pre-wrap; font-family: var(--gothic); letter-spacing: .03em; font-size: 15px; line-height: 1.8;
           color: var(--strong); background: var(--soft); padding: 12px 16px; margin: 6px 0 8px; overflow-wrap: anywhere; }
   .memo-label { font-size: 13px; color: var(--pale); }
-  .memo-edit textarea { font-family: var(--gothic); letter-spacing: .03em; font-size: 15px; }
   .row-m { display: block; font-size: 13px; color: var(--pale); font-family: var(--gothic); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wrong-list .wm { display: block; font-size: 13px; color: var(--text); font-family: var(--gothic); white-space: pre-wrap; margin-top: 2px; }
   .wrong-list .wq { display: block; font-family: var(--gothic); letter-spacing: .04em; color: var(--strong); overflow-wrap: anywhere; }
@@ -230,8 +229,6 @@
           <input type="text" id="cur-a">
           <label for="cur-c">正解回数（0〜5）</label>
           <input type="number" id="cur-c" class="count-input" min="0" max="5">
-          <label for="cur-m">メモ（解説など。回答したあとに表示されます）</label>
-          <textarea id="cur-m" rows="3"></textarea>
           <div class="edit-actions">
             <button class="btn small" onclick="saveCurrentEdit()">保存</button>
             <button class="btn small line" onclick="document.getElementById('cur-c').value = 0">正解回数を0にする</button>
@@ -312,7 +309,7 @@
         <textarea id="new-q" rows="2" placeholder="日本の首都は？"></textarea>
         <label for="new-a">正解（複数あるときは「、」や / で区切る。左端が基本の答え）</label>
         <input type="text" id="new-a" placeholder="東京、とうきょう">
-        <label for="new-m">メモ（任意。解説など、回答したあとに表示されます）</label>
+        <label for="new-m">メモ（任意。間違えたときに答えの下に表示されます）</label>
         <textarea id="new-m" rows="3" placeholder="1868年に江戸から改称。"></textarea>
         <div class="edit-actions">
           <button class="btn" onclick="addQuestion()">登録</button>
@@ -701,6 +698,7 @@
   }
 
   function applyCorrect(note) {
+    lastWrong = false;
     const b = buzzNote(true);
     current.count = Math.min(TARGET, current.count + 1);
     correct++;
@@ -709,6 +707,7 @@
     renderResult('正解', 'ok', 'ok', note, b, current.count >= TARGET ? '5回正解したので、この問題は完了です。' : '');
   }
   function applyWrong(val) {
+    lastWrong = true;
     renderResult('不正解', 'ng', '', `あなたの回答：${val}`, buzzNote(false), penalize());
   }
 
@@ -744,6 +743,7 @@
 
   function dontKnow() {
     if (!current || answered || pendingClose !== null) return;
+    lastWrong = true;
     renderResult('答え', 'ng', '', penalize());
     finish();
   }
@@ -766,6 +766,7 @@
     $('btn-learned').disabled = true;
     if (!answered) {
       pendingClose = null;
+      lastWrong = false;
       correct++;
       renderResult('覚えた問題として完了にしました', 'ok', 'ok');
       finish();
@@ -785,7 +786,7 @@
   // ---- キー操作 ----
   document.addEventListener('keydown', e => {
     if ($('view-study').hidden || phase !== 'play' || e.isComposing) return;
-    if (e.target.closest && e.target.closest('#cur-edit, .mode, .memo-edit')) return;
+    if (e.target.closest && e.target.closest('#cur-edit, .mode')) return;
     if (revealing) {
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); buzz(); }
       else if (e.key === 'Escape') { e.preventDefault(); dontKnow(); }
@@ -805,32 +806,15 @@
     const t = (text || '').trim();
     if (t) item.memo = t; else delete item.memo;
   }
-  function renderMemo(editing = false) {
+  // 間違えたとき（不正解・分からない）だけメモを表示する
+  let lastWrong = false;
+  function renderMemo() {
     const area = $('memo-area');
     area.innerHTML = '';
-    if (!current || !answered) return;
-    if (editing) {
-      const box = document.createElement('div');
-      box.className = 'memo-edit';
-      box.innerHTML = `<label class="memo-label" for="memo-input">メモ</label><textarea id="memo-input" rows="4"></textarea>
-        <div class="edit-actions"><button class="btn small" id="memo-save">メモを保存</button><button class="btn small line" id="memo-cancel">やめる</button></div>`;
-      area.append(box);
-      const ta = $('memo-input');
-      ta.value = current.memo || '';
-      $('memo-save').onclick = () => { setMemo(current, ta.value); save(); renderMemo(); $('btn-next').focus(); };
-      $('memo-cancel').onclick = () => { renderMemo(); $('btn-next').focus(); };
-      ta.focus();
-      return;
-    }
-    if (current.memo) {
-      const lbl = document.createElement('div'); lbl.className = 'memo-label'; lbl.textContent = 'メモ';
-      const m = document.createElement('div'); m.className = 'memo'; m.textContent = current.memo;
-      area.append(lbl, m);
-    }
-    const link = document.createElement('button');
-    link.className = 'link'; link.textContent = current.memo ? 'メモを編集' : 'メモを書く';
-    link.onclick = () => renderMemo(true);
-    area.append(link);
+    if (!current || !answered || !lastWrong || !current.memo) return;
+    const lbl = document.createElement('div'); lbl.className = 'memo-label'; lbl.textContent = 'メモ';
+    const m = document.createElement('div'); m.className = 'memo'; m.textContent = current.memo;
+    area.append(lbl, m);
   }
 
   // ---- 出題中の問題を編集 ----
@@ -841,7 +825,6 @@
       $('cur-q').value = current.question;
       $('cur-a').value = current.answer;
       $('cur-c').value = current.count;
-      $('cur-m').value = current.memo || '';
     }
     box.hidden = !(open && current);
   }
@@ -850,9 +833,7 @@
     const q = $('cur-q').value.trim(), a = $('cur-a').value.trim();
     if (!q || !a) { alert('問題文と正解の両方を入力してください。'); return; }
     current.question = q; current.answer = a; current.count = clampCount($('cur-c').value);
-    setMemo(current, $('cur-m').value);
     save();
-    if (answered) renderMemo();
     $('tally-slot').innerHTML = tally(current.count);
     toggleCurrentEdit(false);
     refreshCurrentQuestion();
@@ -928,7 +909,7 @@
         <label>問題文</label><input type="text" data-f="q">
         <label>正解</label><input type="text" data-f="a">
         <label>正解回数（0〜5）</label><input type="number" class="count-input" min="0" max="5" data-f="c">
-        <label>メモ</label><textarea rows="3" data-f="m"></textarea>
+        <label>メモ（間違えたときに答えの下に表示されます）</label><textarea rows="5" data-f="m"></textarea>
         <div class="edit-actions">
           <button class="btn small" data-act="save">保存</button>
           <button class="btn small line" data-act="reset">正解回数を0にする</button>

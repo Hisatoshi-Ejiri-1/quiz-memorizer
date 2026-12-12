@@ -71,6 +71,9 @@
   .seg button:hover { color: var(--text); }
   .seg button[aria-pressed="true"] { color: var(--strong); border-bottom: 1px solid var(--strong); }
   .mode-note { font-size: 13px; color: var(--pale); flex-basis: 100%; }
+  .mode:has(+ .mode-count) { margin-bottom: 14px; }
+  #count-seg { flex-wrap: wrap; row-gap: 6px; }
+  #count-seg .fn, #filter-seg .fn { font-size: 11px; margin-left: 5px; color: #BBBBBB; }
 
   /* 問題 */
   .qcard { }
@@ -109,7 +112,6 @@
   /* 一覧 */
   .list-head { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-bottom: 20px; font-size: 14px; }
   #filter-seg { flex-wrap: wrap; row-gap: 8px; }
-  #filter-seg .fn { font-size: 11px; margin-left: 5px; color: #BBBBBB; }
   .counts { color: var(--pale); }
   .counts strong { color: var(--text); font-weight: 400; }
   .items { list-style: none; margin: 40px 0 0; padding: 0; }
@@ -169,6 +171,17 @@
         <button data-mode="50" onclick="startChallenge(50)">50問</button>
         <button data-mode="100" onclick="startChallenge(100)">100問</button>
         <button data-mode="all" onclick="startChallenge('all')">全問</button>
+      </div>
+    </div>
+    <div class="mode mode-count">
+      <span class="mode-label">正解回数</span>
+      <div class="seg" id="count-seg">
+        <button data-cf="all" onclick="setCountFilter('all')">すべて</button>
+        <button data-cf="0" onclick="setCountFilter(0)">0回</button>
+        <button data-cf="1" onclick="setCountFilter(1)">1回</button>
+        <button data-cf="2" onclick="setCountFilter(2)">2回</button>
+        <button data-cf="3" onclick="setCountFilter(3)">3回</button>
+        <button data-cf="4" onclick="setCountFilter(4)">4回</button>
       </div>
       <span class="mode-note" id="mode-note"></span>
     </div>
@@ -336,17 +349,30 @@
   }
 
   // ---- 出題 ----
+  let countFilter = 'all';
+  const inCountFilter = q => countFilter === 'all' || q.count === countFilter;
+  function setCountFilter(c) { countFilter = c; startChallenge(mode === 'none' ? 10 : mode); }
+  function updateCountLabels() {
+    $('count-seg').querySelectorAll('button').forEach(b => {
+      const c = b.dataset.cf === 'all' ? 'all' : Number(b.dataset.cf);
+      const n = quizData.filter(q => isActive(q) && (c === 'all' || q.count === c)).length;
+      b.innerHTML = `${c === 'all' ? 'すべて' : c + '回'}<span class="fn">${n}問</span>`;
+    });
+    pressed('count-seg', 'cf', countFilter);
+  }
+
   function startChallenge(m) {
     mode = m;
     pressed('mode-seg', 'mode', m);
-    const active = quizData.filter(isActive);
+    updateCountLabels();
+    const active = quizData.filter(q => isActive(q) && inCountFilter(q));
     for (let i = active.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [active[i], active[j]] = [active[j], active[i]];
     }
     target = m === 'all' ? active.length : Math.min(m, active.length);
     $('mode-note').textContent = (m !== 'all' && active.length > 0 && active.length < m)
-      ? `学習中の問題が${active.length}問なので${active.length}問で出題します` : '';
+      ? `${countFilter === 'all' ? '学習中の問題' : `正解回数${countFilter}回の問題`}が${active.length}問なので${active.length}問で出題します` : '';
     queue = active.slice(0, target);
     done = 0; correct = 0; wrongs = [];
     nextQuestion();
@@ -379,6 +405,9 @@
     }
     if (!quizData.some(isActive) && done === 0) {
       return showState(`<p>すべての問題が完了しています。<br>新しい問題を登録するか、一覧で正解回数を0に戻してください。</p><button class="btn line" onclick="showView('list')">一覧を開く</button>`);
+    }
+    if (target === 0 && done === 0 && countFilter !== 'all') {
+      return showState(`<p>正解回数が${countFilter}回の問題はありません。</p><button class="btn line" onclick="setCountFilter('all')">すべての問題から出題する</button>`);
     }
 
     current = null;
@@ -433,6 +462,7 @@
 
   function finish() {
     answered = true;
+    setTimeout(updateCountLabels);
     done++;
     $('answer').disabled = true;
     $('btn-submit').disabled = true;
@@ -615,6 +645,7 @@
   // データが変わったとき：進行中のチャレンジは止めずに反映する
   function afterDataChange(item, deleted = false) {
     save();
+    updateCountLabels();
     renderList();
     if (phase === 'empty') { startChallenge(mode); return; }
     if (item && item === current) {

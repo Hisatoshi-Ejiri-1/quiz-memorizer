@@ -136,6 +136,13 @@
   .data-tools { margin-top: 80px; padding-top: 28px; border-top: 1px solid var(--line); }
   .wrong-list { list-style: none; margin: 0 0 32px; padding: 0; }
   .wrong-list li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .memo-area { margin-top: 18px; }
+  .memo { white-space: pre-wrap; font-family: var(--gothic); letter-spacing: .03em; font-size: 15px; line-height: 1.8;
+          color: var(--strong); background: var(--soft); padding: 12px 16px; margin: 6px 0 8px; overflow-wrap: anywhere; }
+  .memo-label { font-size: 13px; color: var(--pale); }
+  .memo-edit textarea { font-family: var(--gothic); letter-spacing: .03em; font-size: 15px; }
+  .row-m { display: block; font-size: 13px; color: var(--pale); font-family: var(--gothic); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrong-list .wm { display: block; font-size: 13px; color: var(--text); font-family: var(--gothic); white-space: pre-wrap; margin-top: 2px; }
   .wrong-list .wq { display: block; font-family: var(--gothic); letter-spacing: .04em; color: var(--strong); overflow-wrap: anywhere; }
   .wrong-list .wa { display: block; font-size: 14px; color: var(--red); overflow-wrap: anywhere; }
   .state-actions { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
@@ -223,6 +230,8 @@
           <input type="text" id="cur-a">
           <label for="cur-c">正解回数（0〜5）</label>
           <input type="number" id="cur-c" class="count-input" min="0" max="5">
+          <label for="cur-m">メモ（解説など。回答したあとに表示されます）</label>
+          <textarea id="cur-m" rows="3"></textarea>
           <div class="edit-actions">
             <button class="btn small" onclick="saveCurrentEdit()">保存</button>
             <button class="btn small line" onclick="document.getElementById('cur-c').value = 0">正解回数を0にする</button>
@@ -246,6 +255,7 @@
 
         <div class="result" id="result" hidden>
           <div id="result-body"></div>
+          <div class="memo-area" id="memo-area"></div>
           <div class="next-row" id="close-row" hidden>
             <button class="btn" id="btn-close-ok" onclick="resolveClose(true)">正解にする</button>
             <button class="btn line" onclick="resolveClose(false)">不正解にする</button>
@@ -302,6 +312,8 @@
         <textarea id="new-q" rows="2" placeholder="日本の首都は？"></textarea>
         <label for="new-a">正解（複数あるときは「、」や / で区切る。左端が基本の答え）</label>
         <input type="text" id="new-a" placeholder="東京、とうきょう">
+        <label for="new-m">メモ（任意。解説など、回答したあとに表示されます）</label>
+        <textarea id="new-m" rows="3" placeholder="1868年に江戸から改称。"></textarea>
         <div class="edit-actions">
           <button class="btn" onclick="addQuestion()">登録</button>
           <span class="flash" id="flash-single" aria-live="polite"></span>
@@ -309,7 +321,7 @@
       </div>
 
       <div id="add-bulk" hidden>
-        <p class="note">Excelで「問題」と「答え」の2列を選んでコピーし、そのまま貼り付けてください。1行が1問になります。3列目に数字があれば正解回数として読み込みます。すでにある問題文と同じものは登録しません。</p>
+        <p class="note">Excelで「問題」と「答え」の2列を選んでコピーし、そのまま貼り付けてください。1行が1問になります。3列目に数字があれば正解回数、4列目はメモとして読み込みます（3列目が数字でなければメモとして扱います）。すでにある問題文と同じものは登録しません。</p>
         <textarea id="bulk" rows="8" placeholder="日本の首都は？	東京、とうきょう&#10;フランスの首都は？	パリ/ぱり"></textarea>
         <div class="edit-actions">
           <button class="btn" onclick="importBulk()">まとめて登録</button>
@@ -338,7 +350,8 @@
       return d.map(q => ({
         id: q.id ? String(q.id) : newId(),
         question: String(q.question ?? ''), answer: String(q.answer ?? ''), count: Number(q.count) || 0,
-        ...(q.bestBuzz != null ? { bestBuzz: Number(q.bestBuzz), bestLen: Number(q.bestLen) } : {})
+        ...(q.bestBuzz != null ? { bestBuzz: Number(q.bestBuzz), bestLen: Number(q.bestLen) } : {}),
+        ...(q.memo ? { memo: String(q.memo) } : {})
       }));
     } catch { return []; }
   }
@@ -594,6 +607,7 @@
     stopReveal();
     toggleCurrentEdit(false);
     $('result').hidden = true;
+    $('memo-area').innerHTML = '';
 
     if (quizData.length === 0) {
       return showState(`<p>まだ問題がありません。</p><button class="btn" onclick="showView('add')">問題を登録する</button>`);
@@ -646,7 +660,9 @@
         const li = document.createElement('li');
         const a = document.createElement('span'); a.className = 'wq'; a.textContent = q.question;
         const b = document.createElement('span'); b.className = 'wa'; b.textContent = answersOf(q.answer).primary;
-        li.append(a, b); ul.append(li);
+        li.append(a, b);
+        if (q.memo) { const m = document.createElement('span'); m.className = 'wm'; m.textContent = q.memo; li.append(m); }
+        ul.append(li);
       });
       area.append(lbl, ul);
     }
@@ -667,6 +683,7 @@
     $('result').hidden = false;
     $('close-row').hidden = true;
     $('next-row').hidden = false;
+    renderMemo();
     $('btn-next').focus();
     updateHint();
     saveSession();
@@ -768,7 +785,7 @@
   // ---- キー操作 ----
   document.addEventListener('keydown', e => {
     if ($('view-study').hidden || phase !== 'play' || e.isComposing) return;
-    if (e.target.closest && e.target.closest('#cur-edit, .mode')) return;
+    if (e.target.closest && e.target.closest('#cur-edit, .mode, .memo-edit')) return;
     if (revealing) {
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); buzz(); }
       else if (e.key === 'Escape') { e.preventDefault(); dontKnow(); }
@@ -783,6 +800,39 @@
     if (e.key === 'Escape' && !answered) { e.preventDefault(); dontKnow(); }
   });
 
+  // ---- メモ ----
+  function setMemo(item, text) {
+    const t = (text || '').trim();
+    if (t) item.memo = t; else delete item.memo;
+  }
+  function renderMemo(editing = false) {
+    const area = $('memo-area');
+    area.innerHTML = '';
+    if (!current || !answered) return;
+    if (editing) {
+      const box = document.createElement('div');
+      box.className = 'memo-edit';
+      box.innerHTML = `<label class="memo-label" for="memo-input">メモ</label><textarea id="memo-input" rows="4"></textarea>
+        <div class="edit-actions"><button class="btn small" id="memo-save">メモを保存</button><button class="btn small line" id="memo-cancel">やめる</button></div>`;
+      area.append(box);
+      const ta = $('memo-input');
+      ta.value = current.memo || '';
+      $('memo-save').onclick = () => { setMemo(current, ta.value); save(); renderMemo(); $('btn-next').focus(); };
+      $('memo-cancel').onclick = () => { renderMemo(); $('btn-next').focus(); };
+      ta.focus();
+      return;
+    }
+    if (current.memo) {
+      const lbl = document.createElement('div'); lbl.className = 'memo-label'; lbl.textContent = 'メモ';
+      const m = document.createElement('div'); m.className = 'memo'; m.textContent = current.memo;
+      area.append(lbl, m);
+    }
+    const link = document.createElement('button');
+    link.className = 'link'; link.textContent = current.memo ? 'メモを編集' : 'メモを書く';
+    link.onclick = () => renderMemo(true);
+    area.append(link);
+  }
+
   // ---- 出題中の問題を編集 ----
   function toggleCurrentEdit(force) {
     const box = $('cur-edit');
@@ -791,6 +841,7 @@
       $('cur-q').value = current.question;
       $('cur-a').value = current.answer;
       $('cur-c').value = current.count;
+      $('cur-m').value = current.memo || '';
     }
     box.hidden = !(open && current);
   }
@@ -799,7 +850,9 @@
     const q = $('cur-q').value.trim(), a = $('cur-a').value.trim();
     if (!q || !a) { alert('問題文と正解の両方を入力してください。'); return; }
     current.question = q; current.answer = a; current.count = clampCount($('cur-c').value);
+    setMemo(current, $('cur-m').value);
     save();
+    if (answered) renderMemo();
     $('tally-slot').innerHTML = tally(current.count);
     toggleCurrentEdit(false);
     refreshCurrentQuestion();
@@ -841,7 +894,7 @@
     const kw = norm($('search').value);
     const shown = quizData.filter(q =>
       matchesFilter(q) &&
-      (!kw || norm(q.question).includes(kw) || norm(q.answer).includes(kw)));
+      (!kw || norm(q.question).includes(kw) || norm(q.answer).includes(kw) || norm(q.memo || '').includes(kw)));
 
     if (shown.length === 0) {
       ul.innerHTML = `<li><p class="empty-list">${quizData.length === 0 ? 'まだ問題がありません。' : '条件に合う問題がありません。'}</p></li>`;
@@ -862,6 +915,7 @@
     a.textContent = item.answer + (item.bestBuzz != null && item.bestLen === [...item.question].length
       ? `　早押し最速 ${item.bestBuzz}/${item.bestLen}文字` : '');
     text.append(q, a);
+    if (item.memo) { const m = document.createElement('span'); m.className = 'row-m'; m.textContent = 'メモ：' + item.memo.replace(/\s+/g, ' '); text.append(m); }
     row.append(text);
     row.insertAdjacentHTML('beforeend', tally(item.count, { mini: true }));
     row.onclick = () => { openItem = openItem === item ? null : item; renderList(); };
@@ -874,6 +928,7 @@
         <label>問題文</label><input type="text" data-f="q">
         <label>正解</label><input type="text" data-f="a">
         <label>正解回数（0〜5）</label><input type="number" class="count-input" min="0" max="5" data-f="c">
+        <label>メモ</label><textarea rows="3" data-f="m"></textarea>
         <div class="edit-actions">
           <button class="btn small" data-act="save">保存</button>
           <button class="btn small line" data-act="reset">正解回数を0にする</button>
@@ -882,11 +937,13 @@
       box.querySelector('[data-f="q"]').value = item.question;
       box.querySelector('[data-f="a"]').value = item.answer;
       box.querySelector('[data-f="c"]').value = item.count;
+      box.querySelector('[data-f="m"]').value = item.memo || '';
       box.querySelector('[data-act="save"]').onclick = () => {
         const nq = box.querySelector('[data-f="q"]').value.trim();
         const na = box.querySelector('[data-f="a"]').value.trim();
         if (!nq || !na) { alert('問題文と正解の両方を入力してください。'); return; }
         item.question = nq; item.answer = na; item.count = clampCount(box.querySelector('[data-f="c"]').value);
+        setMemo(item, box.querySelector('[data-f="m"]').value);
         openItem = null; afterDataChange(item);
       };
       box.querySelector('[data-act="reset"]').onclick = () => { item.count = 0; afterDataChange(item); };
@@ -925,8 +982,10 @@
     if (!q || !a) { alert('問題文と正解の両方を入力してください。'); return; }
     const dup = quizData.find(x => norm(x.question) === norm(q));
     if (dup && !confirm(`同じ問題文がすでにあります（正解：${dup.answer}）。それでも登録しますか？`)) return;
-    quizData.push({ question: q, answer: a, count: 0 });
-    $('new-q').value = ''; $('new-a').value = '';
+    const item = { question: q, answer: a, count: 0 };
+    setMemo(item, $('new-m').value);
+    quizData.push(item);
+    $('new-q').value = ''; $('new-a').value = ''; $('new-m').value = '';
     afterDataChange(null);
     flash('flash-single', `登録しました（全${quizData.length}問）`);
     $('new-q').focus();
@@ -939,11 +998,14 @@
     const seen = new Set(quizData.map(x => norm(x.question)));
     text.split(/\r?\n/).forEach(line => {
       if (!line.trim()) return;
-      const [q, a, c] = line.split('\t').map(s => (s || '').trim());
+      const [q, a, c, m] = line.split('\t').map(s => (s || '').trim());
       if (!q || !a) { skipped++; return; }
       if (seen.has(norm(q))) { dups++; return; }
       seen.add(norm(q));
-      quizData.push({ question: q, answer: a, count: c && /^\d+$/.test(c) ? clampCount(c) : 0 });
+      const isNum = c && /^\d+$/.test(c);
+      const item = { question: q, answer: a, count: isNum ? clampCount(c) : 0 };
+      setMemo(item, isNum || !c ? m : [c, m].filter(Boolean).join(' '));
+      quizData.push(item);
       n++;
     });
     if (n === 0 && dups === 0) { alert('登録できる行がありませんでした。問題と答えがタブ（Excelの列）で分かれているか確認してください。'); return; }
@@ -982,7 +1044,8 @@
         .filter(x => x && typeof x.question === 'string' && typeof x.answer === 'string' && x.question.trim() && x.answer.trim())
         .map(x => ({
           id: newId(), question: x.question.trim(), answer: x.answer.trim(), count: clampCount(x.count),
-          ...(x.bestBuzz != null ? { bestBuzz: Number(x.bestBuzz), bestLen: Number(x.bestLen) } : {})
+          ...(x.bestBuzz != null ? { bestBuzz: Number(x.bestBuzz), bestLen: Number(x.bestLen) } : {}),
+          ...(typeof x.memo === 'string' && x.memo.trim() ? { memo: x.memo.trim() } : {})
         }));
       if (!items.length) { alert('ファイルに問題が入っていませんでした。'); return; }
 
@@ -1009,7 +1072,7 @@
   async function copyTSV() {
     if (!quizData.length) { flash('flash-data', 'コピーする問題がありません。'); return; }
     const clean = t => t.replace(/[\t\r\n]+/g, ' ');
-    const text = quizData.map(q => [clean(q.question), clean(q.answer), q.count].join('\t')).join('\n');
+    const text = quizData.map(q => [clean(q.question), clean(q.answer), q.count, clean(q.memo || '')].join('\t')).join('\n');
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -1017,7 +1080,7 @@
       ta.value = text; document.body.append(ta); ta.select();
       document.execCommand('copy'); ta.remove();
     }
-    flash('flash-data', `${quizData.length}問をコピーしました。Excelに貼り付けると、問題・答え・正解回数の3列になります。`, 5000);
+    flash('flash-data', `${quizData.length}問をコピーしました。Excelに貼り付けると、問題・答え・正解回数・メモの4列になります（メモの改行はスペースになります）。`, 5000);
   }
 
   // ---- 起動 ----

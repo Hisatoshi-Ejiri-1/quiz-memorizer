@@ -75,4 +75,6 @@
 - **フォント**: Hina Mincho、Zen Kaku Gothic New（Google Fonts）
 - **データ保存**: Web Storage（`localStorage`）
 - **公開**: GitHub Pages
-- **AIアシスタント**: Gemini（初期版の機能設計・コード生成）
+- **AIアシスタント**:
+  - Gemini（初期版の機能設計・コード生成）
+  - Claude（UIの刷新、機能追加、不具合修正）

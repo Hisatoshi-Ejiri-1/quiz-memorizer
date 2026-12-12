@@ -71,7 +71,16 @@
   .seg button:hover { color: var(--text); }
   .seg button[aria-pressed="true"] { color: var(--strong); border-bottom: 1px solid var(--strong); }
   .mode-note { font-size: 13px; color: var(--pale); flex-basis: 100%; }
-  .mode:has(+ .mode-count) { margin-bottom: 14px; }
+  .mode:has(+ .mode) { margin-bottom: 14px; }
+  .speed-part { display: none; }
+  .is-buzz .speed-part { display: inline-flex; }
+  .buzz-row { display: flex; align-items: center; gap: 16px; min-height: 52px; }
+  .buzz-row[hidden], .answer-row[hidden], .next-row[hidden] { display: none; }
+  #btn-buzz { min-width: 140px; }
+  .question .rest { color: #C4C4C4; }
+  .question .unseen { visibility: hidden; }
+  .verdict.close { color: #B7832F; }
+  #close-row:not([hidden]) { display: flex; gap: 24px; align-items: center; }
   #count-seg { flex-wrap: wrap; row-gap: 6px; }
   #count-seg .fn, #filter-seg .fn { font-size: 11px; margin-left: 5px; color: #BBBBBB; }
 
@@ -183,6 +192,19 @@
         <button data-cf="3" onclick="setCountFilter(3)">3回</button>
         <button data-cf="4" onclick="setCountFilter(4)">4回</button>
       </div>
+    </div>
+    <div class="mode">
+      <span class="mode-label">出題形式</span>
+      <div class="seg" id="style-seg">
+        <button data-style="normal" onclick="setStyle('normal')">通常</button>
+        <button data-style="buzz" onclick="setStyle('buzz')">早押し</button>
+      </div>
+      <span class="mode-label speed-part">速さ</span>
+      <div class="seg speed-part" id="speed-seg">
+        <button data-speed="slow" onclick="setSpeed('slow')">遅い</button>
+        <button data-speed="normal" onclick="setSpeed('normal')">普通</button>
+        <button data-speed="fast" onclick="setSpeed('fast')">速い</button>
+      </div>
       <span class="mode-note" id="mode-note"></span>
     </div>
 
@@ -208,7 +230,10 @@
           </div>
         </div>
 
-        <div class="answer-row">
+        <div class="buzz-row" id="buzz-row" hidden>
+          <button class="btn" id="btn-buzz" onclick="buzz()">押す</button>
+        </div>
+        <div class="answer-row" id="answer-row">
           <input type="text" id="answer" placeholder="答えを入力" autocomplete="off" aria-label="答え">
           <button class="btn" id="btn-submit" onclick="checkAnswer()">回答</button>
         </div>
@@ -216,12 +241,16 @@
           <button class="btn small line" id="btn-dontknow" onclick="dontKnow()">分からない</button>
           <button class="btn small line" id="btn-learned" onclick="markLearned()">覚えた</button>
           <button class="link" id="btn-edit" onclick="toggleCurrentEdit()">この問題を編集</button>
-          <span class="hint">Enterで回答、もう一度Enterで次へ</span>
+          <span class="hint" id="hint"></span>
         </div>
 
         <div class="result" id="result" hidden>
           <div id="result-body"></div>
-          <div class="next-row"><button class="btn" id="btn-next" onclick="nextQuestion()">次の問題</button></div>
+          <div class="next-row" id="close-row" hidden>
+            <button class="btn" id="btn-close-ok" onclick="resolveClose(true)">正解にする</button>
+            <button class="btn line" onclick="resolveClose(false)">不正解にする</button>
+          </div>
+          <div class="next-row" id="next-row"><button class="btn" id="btn-next" onclick="nextQuestion()">次の問題</button></div>
         </div>
       </div>
 
@@ -306,10 +335,18 @@
     try {
       const d = JSON.parse(localStorage.getItem(KEY));
       if (!Array.isArray(d)) return [];
-      return d.map(q => ({ question: String(q.question ?? ''), answer: String(q.answer ?? ''), count: Number(q.count) || 0 }));
+      return d.map(q => ({
+        id: q.id ? String(q.id) : newId(),
+        question: String(q.question ?? ''), answer: String(q.answer ?? ''), count: Number(q.count) || 0,
+        ...(q.bestBuzz != null ? { bestBuzz: Number(q.bestBuzz), bestLen: Number(q.bestLen) } : {})
+      }));
     } catch { return []; }
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(quizData)); }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function save() {
+    quizData.forEach(q => { if (!q.id) q.id = newId(); });
+    localStorage.setItem(KEY, JSON.stringify(quizData));
+  }
   const isActive = q => q.count < TARGET;
   const clampCount = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : Math.min(TARGET, Math.max(0, n)); };
 
@@ -326,6 +363,30 @@
   function isCorrect(raw, input) {
     const n = norm(input);
     return n !== '' && answersOf(raw).all.some(a => norm(a) === n);
+  }
+
+  // 1〜2文字違いなら惜しい
+  function lev(a, b) {
+    a = [...a]; b = [...b];
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++)
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function isClose(raw, input) {
+    const n = norm(input);
+    if (!n) return false;
+    return answersOf(raw).all.some(ans => {
+      const m = norm(ans);
+      const L = Math.max([...m].length, [...n].length);
+      if (L < 4) return false;
+      const d = lev(m, n);
+      return d === 1 || (d === 2 && L >= 8);
+    });
   }
 
   // ---- 正解回数 ----
@@ -346,6 +407,135 @@
   }
   function pressed(segId, attr, value) {
     $(segId).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
+  }
+
+  // ---- 出題形式（通常／早押し） ----
+  const SKEY = 'myQuizSettings', SESSION_KEY = 'myQuizSession';
+  const SPEED = { slow: 5, normal: 8, fast: 12 };   // 1秒あたりの文字数
+  let settings = { style: 'normal', speed: 'normal' };
+  try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch {}
+  function saveSettings() { localStorage.setItem(SKEY, JSON.stringify(settings)); }
+  function applySettingsUI() {
+    pressed('style-seg', 'style', settings.style);
+    pressed('speed-seg', 'speed', settings.speed);
+    $('view-study').classList.toggle('is-buzz', settings.style === 'buzz');
+  }
+  function setStyle(v) { settings.style = v; saveSettings(); applySettingsUI(); if (phase === 'play' && !answered && pendingClose === null) beginQuestionDisplay(); }
+  function setSpeed(v) { settings.speed = v; saveSettings(); applySettingsUI(); if (revealing) beginQuestionDisplay(); }
+
+  let revealTimer = null, revealPos = 0, revealing = false, buzzPos = null, pendingClose = null;
+  const chars = () => [...current.question];
+
+  function renderQuestion(pos, restClass) {
+    const q = $('question');
+    const c = chars();
+    q.innerHTML = '';
+    const a = document.createElement('span'); a.textContent = c.slice(0, pos).join('');
+    q.append(a);
+    if (pos < c.length) {
+      const b = document.createElement('span'); b.className = restClass; b.textContent = c.slice(pos).join('');
+      q.append(b);
+    }
+  }
+  function stopReveal() { clearInterval(revealTimer); revealTimer = null; revealing = false; }
+
+  function setAnswerEnabled(on) {
+    $('answer').disabled = !on;
+    $('btn-submit').disabled = !on;
+  }
+
+  // 問題文を出す（通常は全文、早押しは1文字ずつ）
+  function beginQuestionDisplay() {
+    stopReveal();
+    buzzPos = null;
+    $('answer').value = '';
+    if (settings.style !== 'buzz') {
+      renderQuestion(chars().length, 'unseen');
+      $('buzz-row').hidden = true; $('answer-row').hidden = false;
+      setAnswerEnabled(true);
+      updateHint();
+      if (!$('view-study').hidden) $('answer').focus();
+      return;
+    }
+    revealing = true; revealPos = 0;
+    renderQuestion(0, 'unseen');
+    $('buzz-row').hidden = false; $('answer-row').hidden = true;
+    setAnswerEnabled(false);
+    updateHint();
+    if (!$('view-study').hidden) $('btn-buzz').focus();
+    const total = chars().length;
+    revealTimer = setInterval(() => {
+      revealPos++;
+      renderQuestion(revealPos, 'unseen');
+      if (revealPos >= total) { stopReveal(); afterBuzz(total); }
+    }, 1000 / SPEED[settings.speed]);
+  }
+  function buzz() {
+    if (!revealing) return;
+    const pos = revealPos;
+    stopReveal();
+    afterBuzz(pos);
+  }
+  function afterBuzz(pos) {
+    buzzPos = pos;
+    $('buzz-row').hidden = true; $('answer-row').hidden = false;
+    setAnswerEnabled(true);
+    updateHint();
+    $('answer').focus();
+  }
+  function buzzNote(ok) {
+    if (settings.style !== 'buzz' || buzzPos === null || !current) return '';
+    const len = chars().length;
+    if (buzzPos >= len) return '全文を見てから答えました';
+    let t = `${len}文字中${buzzPos}文字目で押しました`;
+    if (ok) {
+      const had = current.bestBuzz != null && current.bestLen === len;
+      if (!had || buzzPos < current.bestBuzz) {
+        if (had) t += '（自己ベスト更新）';
+        current.bestBuzz = buzzPos; current.bestLen = len;
+      }
+    }
+    return t;
+  }
+
+  function updateHint() {
+    let t = '';
+    if (phase !== 'play') t = '';
+    else if (revealing) t = 'Spaceで押す　Escで分からない';
+    else if (pendingClose !== null) t = 'Enterで正解にする　Escで不正解にする';
+    else if (answered) t = 'Enterで次の問題　Ctrl+Enterで覚えた';
+    else t = 'Enterで回答　Escで分からない　Ctrl+Enterで覚えた';
+    $('hint').textContent = t;
+  }
+
+  // ---- 途中経過の保存 ----
+  function saveSession() {
+    if (phase !== 'play') return;
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        mode, countFilter, target, done, correct,
+        current: current && !answered ? current.id : null,
+        queue: queue.map(q => q.id), wrongs: wrongs.map(q => q.id)
+      }));
+    } catch {}
+  }
+  function clearSession() { localStorage.removeItem(SESSION_KEY); }
+  function restoreSession() {
+    let s;
+    try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
+    if (!s || !Array.isArray(s.queue)) return false;
+    const byId = new Map(quizData.map(q => [q.id, q]));
+    const rest = [...(s.current ? [s.current] : []), ...s.queue].map(id => byId.get(id)).filter(q => q && isActive(q));
+    if (!rest.length || s.done >= s.target) { clearSession(); return false; }
+    mode = s.mode; countFilter = s.countFilter;
+    pressed('mode-seg', 'mode', mode);
+    updateCountLabels();
+    target = s.target; done = s.done; correct = s.correct;
+    wrongs = (s.wrongs || []).map(id => byId.get(id)).filter(Boolean);
+    queue = rest;
+    $('mode-note').textContent = `前回の続きから再開しています（${done}問解答済み）。新しく始めるときは出題数を選んでください`;
+    nextQuestion();
+    return true;
   }
 
   // ---- 出題 ----
@@ -375,6 +565,7 @@
       ? `${countFilter === 'all' ? '学習中の問題' : `正解回数${countFilter}回の問題`}が${active.length}問なので${active.length}問で出題します` : '';
     queue = active.slice(0, target);
     done = 0; correct = 0; wrongs = [];
+    clearSession();
     nextQuestion();
   }
 
@@ -389,6 +580,8 @@
 
   function showState(html) {
     phase = html.includes('data-summary') ? 'summary' : 'empty';
+    stopReveal(); pendingClose = null;
+    clearSession();
     current = null;
     $('play').hidden = true;
     $('state').hidden = false;
@@ -397,6 +590,8 @@
 
   function nextQuestion() {
     answered = false;
+    pendingClose = null;
+    stopReveal();
     toggleCurrentEdit(false);
     $('result').hidden = true;
 
@@ -421,14 +616,11 @@
     $('state').hidden = true;
     $('play').hidden = false;
     $('progress').textContent = `${done + 1} / ${target}`;
-    $('question').textContent = current.question;
     $('tally-slot').innerHTML = tally(current.count);
-    const input = $('answer');
-    input.value = ''; input.disabled = false;
-    $('btn-submit').disabled = false;
     $('btn-dontknow').disabled = false;
     $('btn-learned').disabled = false;
-    if (!$('view-study').hidden) input.focus();
+    beginQuestionDisplay();
+    saveSession();
   }
 
   function showSummary() {
@@ -461,14 +653,23 @@
   }
 
   function finish() {
+    const pos = revealing ? revealPos : (buzzPos ?? chars().length);
+    stopReveal();
     answered = true;
+    pendingClose = null;
     setTimeout(updateCountLabels);
     done++;
-    $('answer').disabled = true;
-    $('btn-submit').disabled = true;
+    // 早押しのときは押した位置から後ろを薄く、通常は全文
+    renderQuestion(settings.style === 'buzz' ? pos : chars().length, 'rest');
+    $('buzz-row').hidden = true; $('answer-row').hidden = false;
+    setAnswerEnabled(false);
     $('btn-dontknow').disabled = true;
     $('result').hidden = false;
+    $('close-row').hidden = true;
+    $('next-row').hidden = false;
     $('btn-next').focus();
+    updateHint();
+    saveSession();
   }
 
   function renderResult(verdict, cls, answerCls, ...extras) {
@@ -482,24 +683,50 @@
     extras.filter(Boolean).forEach(t => { const e = document.createElement('div'); e.className = 'yours'; e.textContent = t; body.append(e); });
   }
 
+  function applyCorrect(note) {
+    const b = buzzNote(true);
+    current.count = Math.min(TARGET, current.count + 1);
+    correct++;
+    save();
+    $('tally-slot').innerHTML = tally(current.count);
+    renderResult('正解', 'ok', 'ok', note, b, current.count >= TARGET ? '5回正解したので、この問題は完了です。' : '');
+  }
+  function applyWrong(val) {
+    renderResult('不正解', 'ng', '', `あなたの回答：${val}`, buzzNote(false), penalize());
+  }
+
   function checkAnswer() {
-    if (!current || answered) return;
+    if (!current || answered || revealing || pendingClose !== null) return;
     const val = $('answer').value.trim();
     if (!val) { $('answer').focus(); return; }
-    if (isCorrect(current.answer, val)) {
-      current.count = Math.min(TARGET, current.count + 1);
-      correct++;
-      save();
-      $('tally-slot').innerHTML = tally(current.count);
-      renderResult('正解', 'ok', 'ok', current.count >= TARGET ? '5回正解したので、この問題は完了です。' : '');
-    } else {
-      renderResult('不正解', 'ng', '', `あなたの回答：${val}`, penalize());
-    }
+    if (isCorrect(current.answer, val)) { applyCorrect(); finish(); }
+    else if (isClose(current.answer, val)) showClose(val);
+    else { applyWrong(val); finish(); }
+  }
+
+  // 惜しいとき：正解にするか自分で選ぶ
+  function showClose(val) {
+    pendingClose = val;
+    setAnswerEnabled(false);
+    $('btn-dontknow').disabled = true;
+    renderResult('惜しい', 'close', '', `あなたの回答：${val}`, '正解にするか不正解にするかを選んでください。');
+    $('result').hidden = false;
+    $('next-row').hidden = true;
+    $('close-row').hidden = false;
+    $('btn-close-ok').focus();
+    updateHint();
+  }
+  function resolveClose(ok) {
+    if (pendingClose === null) return;
+    const val = pendingClose;
+    pendingClose = null;
+    if (ok) applyCorrect(`惜しい回答（${val}）を正解にしました`);
+    else applyWrong(val);
     finish();
   }
 
   function dontKnow() {
-    if (!current || answered) return;
+    if (!current || answered || pendingClose !== null) return;
     renderResult('答え', 'ng', '', penalize());
     finish();
   }
@@ -521,6 +748,7 @@
     $('tally-slot').innerHTML = tally(TARGET);
     $('btn-learned').disabled = true;
     if (!answered) {
+      pendingClose = null;
       correct++;
       renderResult('覚えた問題として完了にしました', 'ok', 'ok');
       finish();
@@ -532,7 +760,27 @@
   }
 
   $('answer').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); checkAnswer(); }
+    if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault(); e.stopPropagation(); checkAnswer();
+    }
+  });
+
+  // ---- キー操作 ----
+  document.addEventListener('keydown', e => {
+    if ($('view-study').hidden || phase !== 'play' || e.isComposing) return;
+    if (e.target.closest && e.target.closest('#cur-edit, .mode')) return;
+    if (revealing) {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); buzz(); }
+      else if (e.key === 'Escape') { e.preventDefault(); dontKnow(); }
+      return;
+    }
+    if (pendingClose !== null) {
+      if (e.key === 'Enter') { e.preventDefault(); resolveClose(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); resolveClose(false); }
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); markLearned(); return; }
+    if (e.key === 'Escape' && !answered) { e.preventDefault(); dontKnow(); }
   });
 
   // ---- 出題中の問題を編集 ----
@@ -552,9 +800,17 @@
     if (!q || !a) { alert('問題文と正解の両方を入力してください。'); return; }
     current.question = q; current.answer = a; current.count = clampCount($('cur-c').value);
     save();
-    $('question').textContent = q;
     $('tally-slot').innerHTML = tally(current.count);
     toggleCurrentEdit(false);
+    refreshCurrentQuestion();
+  }
+
+  // 出題中の問題が編集されたときの表示更新
+  function refreshCurrentQuestion() {
+    if (!current) return;
+    if (answered) renderQuestion(chars().length, 'rest');
+    else if (pendingClose === null && settings.style === 'buzz' && (revealing || buzzPos === null)) beginQuestionDisplay();
+    else renderQuestion(chars().length, 'unseen');
   }
 
   // ---- 一覧 ----
@@ -602,7 +858,9 @@
     const text = document.createElement('span');
     text.className = 'row-text';
     const q = document.createElement('span'); q.className = 'row-q'; q.textContent = item.question;
-    const a = document.createElement('span'); a.className = 'row-a'; a.textContent = item.answer;
+    const a = document.createElement('span'); a.className = 'row-a';
+    a.textContent = item.answer + (item.bestBuzz != null && item.bestLen === [...item.question].length
+      ? `　早押し最速 ${item.bestBuzz}/${item.bestLen}文字` : '');
     text.append(q, a);
     row.append(text);
     row.insertAdjacentHTML('beforeend', tally(item.count, { mini: true }));
@@ -647,10 +905,10 @@
     save();
     updateCountLabels();
     renderList();
-    if (phase === 'empty') { startChallenge(mode); return; }
+    if (phase === 'empty') { startChallenge(mode === 'none' ? 10 : mode); return; }
     if (item && item === current) {
       if (deleted && !answered) { nextQuestion(); return; }
-      if (!deleted) { $('question').textContent = item.question; $('tally-slot').innerHTML = tally(item.count); }
+      if (!deleted) { $('tally-slot').innerHTML = tally(item.count); refreshCurrentQuestion(); }
     }
   }
 
@@ -722,7 +980,10 @@
       if (!Array.isArray(data)) { alert('このファイルは読み込めませんでした。書き出したJSONファイルを選んでください。'); return; }
       const items = data
         .filter(x => x && typeof x.question === 'string' && typeof x.answer === 'string' && x.question.trim() && x.answer.trim())
-        .map(x => ({ question: x.question.trim(), answer: x.answer.trim(), count: clampCount(x.count) }));
+        .map(x => ({
+          id: newId(), question: x.question.trim(), answer: x.answer.trim(), count: clampCount(x.count),
+          ...(x.bestBuzz != null ? { bestBuzz: Number(x.bestBuzz), bestLen: Number(x.bestLen) } : {})
+        }));
       if (!items.length) { alert('ファイルに問題が入っていませんでした。'); return; }
 
       if (importMode === 'replace') {
@@ -762,7 +1023,8 @@
   // ---- 起動 ----
   setFilter('all');
   setAddMode('single');
-  startChallenge(10);
+  applySettingsUI();
+  if (!restoreSession()) startChallenge(10);
 </script>
 </body>
 </html>

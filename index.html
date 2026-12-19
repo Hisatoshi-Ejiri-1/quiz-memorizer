@@ -962,8 +962,7 @@
     text.className = 'row-text';
     const q = document.createElement('span'); q.className = 'row-q'; q.textContent = item.question;
     const a = document.createElement('span'); a.className = 'row-a';
-    a.textContent = item.answer + (item.bestBuzz != null && item.bestLen === [...item.question].length
-      ? `　早押し最速 ${item.bestBuzz}/${item.bestLen}文字` : '');
+    a.textContent = item.answer;
     text.append(q, a);
     if (item.memo) { const m = document.createElement('span'); m.className = 'row-m'; m.textContent = item.memo; text.append(m); }
     row.append(text);

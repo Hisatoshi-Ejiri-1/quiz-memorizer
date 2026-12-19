@@ -245,6 +245,7 @@
         </div>
         <div class="sub-actions">
           <button class="btn small line" id="btn-dontknow" onclick="dontKnow()">分からない</button>
+          <button class="btn small line" id="btn-skip" onclick="skipQuestion()" title="正解回数を変えずに次の問題へ">スキップ</button>
           <button class="btn small line" id="btn-learned" onclick="markLearned()">覚えた</button>
           <button class="link" id="btn-edit" onclick="toggleCurrentEdit()">この問題を編集</button>
           <span class="hint" id="hint"></span>
@@ -339,6 +340,7 @@
   let queue = [], current = null, answered = false, phase = 'empty';
   let filter = 'all', openItem = null;
   let wrongs = [];
+  let skipped = 0;
 
   function load() {
     try {
@@ -511,10 +513,10 @@
   function updateHint() {
     let t = '';
     if (phase !== 'play') t = '';
-    else if (revealing) t = 'Spaceで押す　Escで分からない';
+    else if (revealing) t = 'Spaceで押す　Escで分からない　Shift+Enterでスキップ';
     else if (pendingClose !== null) t = 'Enterで正解にする　Escで不正解にする';
     else if (answered) t = 'Enterで次の問題　Ctrl+Enterで覚えた';
-    else t = 'Enterで回答　Escで分からない　Ctrl+Enterで覚えた';
+    else t = 'Enterで回答　Escで分からない　Shift+Enterでスキップ　Ctrl+Enterで覚えた';
     $('hint').textContent = t;
   }
 
@@ -523,7 +525,7 @@
     if (phase !== 'play') return;
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify({
-        mode, countFilter, target, done, correct,
+        mode, countFilter, target, done, correct, skipped,
         current: current && !answered ? current.id : null,
         queue: queue.map(q => q.id), wrongs: wrongs.map(q => q.id)
       }));
@@ -540,7 +542,7 @@
     mode = s.mode; countFilter = s.countFilter;
     pressed('mode-seg', 'mode', mode);
     updateCountLabels();
-    target = s.target; done = s.done; correct = s.correct;
+    target = s.target; done = s.done; correct = s.correct; skipped = s.skipped || 0;
     wrongs = (s.wrongs || []).map(id => byId.get(id)).filter(Boolean);
     queue = rest;
     $('mode-note').textContent = `前回の続きから再開しています（${done}問解答済み）。新しく始めるときは出題数を選んでください`;
@@ -574,7 +576,7 @@
     $('mode-note').textContent = (m !== 'all' && active.length > 0 && active.length < m)
       ? `${countFilter === 'all' ? '学習中の問題' : `正解回数${countFilter}回の問題`}が${active.length}問なので${active.length}問で出題します` : '';
     queue = active.slice(0, target);
-    done = 0; correct = 0; wrongs = [];
+    done = 0; correct = 0; wrongs = []; skipped = 0;
     clearSession();
     nextQuestion();
   }
@@ -584,7 +586,7 @@
     pressed('mode-seg', 'mode', 'none');
     $('mode-note').textContent = `間違えた${list.length}問だけを出題しています`;
     queue = list.slice(); target = list.length;
-    done = 0; correct = 0; wrongs = [];
+    done = 0; correct = 0; wrongs = []; skipped = 0;
     nextQuestion();
   }
 
@@ -629,18 +631,32 @@
     $('progress').textContent = `${done + 1} / ${target}`;
     $('tally-slot').innerHTML = tally(current.count);
     $('btn-dontknow').disabled = false;
+    $('btn-skip').disabled = false;
     $('btn-learned').disabled = false;
     beginQuestionDisplay();
     saveSession();
   }
 
+  // スキップ：正解回数を変えず、このチャレンジから外して次へ
+  function skipQuestion() {
+    if (!current || answered || pendingClose !== null) return;
+    stopReveal();
+    skipped++;
+    target = Math.max(done, target - 1);
+    nextQuestion();
+  }
+
   function showSummary() {
     const total = done;
+    if (total === 0) {
+      return showState(`<div data-summary></div><p>${skipped}問すべてをスキップしました。</p>
+        <button class="btn" onclick="startChallenge(mode === 'none' ? 10 : mode)">新しく出題する</button>`);
+    }
     const rate = total ? Math.round(correct / total * 100) : 0;
     const retryable = wrongs.filter(q => quizData.includes(q) && isActive(q)).length;
     showState(`<div data-summary></div>
       <p class="big">${correct} / ${total}</p>
-      <p>正解しました（${rate}%）</p>
+      <p>正解しました（${rate}%）${skipped ? `<br><span class="note">スキップした問題：${skipped}問</span>` : ''}</p>
       <div id="wrong-area"></div>
       <div class="state-actions">
         ${retryable ? `<button class="btn" onclick="retryWrongs()">間違えた${retryable}問をもう一度</button>` : ''}
@@ -677,6 +693,7 @@
     $('buzz-row').hidden = true; $('answer-row').hidden = false;
     setAnswerEnabled(false);
     $('btn-dontknow').disabled = true;
+    $('btn-skip').disabled = true;
     $('result').hidden = false;
     $('close-row').hidden = true;
     $('next-row').hidden = false;
@@ -725,6 +742,7 @@
     pendingClose = val;
     setAnswerEnabled(false);
     $('btn-dontknow').disabled = true;
+    $('btn-skip').disabled = true;
     renderResult('惜しい', 'close', '', `あなたの回答：${val}`, '正解にするか不正解にするかを選んでください。');
     $('result').hidden = false;
     $('next-row').hidden = true;
@@ -778,7 +796,7 @@
   }
 
   $('answer').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey) {
+    if (e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       e.preventDefault(); e.stopPropagation(); checkAnswer();
     }
   });
@@ -787,6 +805,7 @@
   document.addEventListener('keydown', e => {
     if ($('view-study').hidden || phase !== 'play' || e.isComposing) return;
     if (e.target.closest && e.target.closest('#cur-edit, .mode')) return;
+    if (e.key === 'Enter' && e.shiftKey && !answered && pendingClose === null) { e.preventDefault(); skipQuestion(); return; }
     if (revealing) {
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); buzz(); }
       else if (e.key === 'Escape') { e.preventDefault(); dontKnow(); }

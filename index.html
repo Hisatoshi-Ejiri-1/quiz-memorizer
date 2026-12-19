@@ -73,6 +73,11 @@
   .mode-note { font-size: 13px; color: var(--pale); flex-basis: 100%; }
   .mode:has(+ .mode) { margin-bottom: 14px; }
   .speed-part { display: none; }
+  .practice-only { display: none !important; }
+  .is-practice .practice-only { display: inline-block !important; }
+  .is-practice p.practice-only { display: block !important; }
+  .is-practice .main-only { display: none !important; }
+  .practice-banner { font-size: 13px; color: var(--pale); margin: 0 0 20px; }
   .is-buzz .speed-part { display: inline-flex; }
   .buzz-row { display: flex; align-items: center; gap: 16px; min-height: 52px; }
   .buzz-row[hidden], .answer-row[hidden], .next-row[hidden] { display: none; }
@@ -171,7 +176,8 @@
   <header>
     <h1>暗記カード</h1>
     <nav role="tablist" aria-label="メニュー">
-      <button class="tab" role="tab" id="tab-study" aria-selected="true" onclick="showView('study')">学習</button>
+      <button class="tab" role="tab" id="tab-study" aria-selected="true" onclick="showView('study')">本番</button>
+      <button class="tab" role="tab" id="tab-practice" aria-selected="false" onclick="showView('practice')">練習</button>
       <button class="tab" role="tab" id="tab-list" aria-selected="false" onclick="showView('list')">問題一覧</button>
       <button class="tab" role="tab" id="tab-add" aria-selected="false" onclick="showView('add')">問題を登録</button>
     </nav>
@@ -179,6 +185,7 @@
 
   <!-- 学習 -->
   <section id="view-study">
+    <p class="practice-banner practice-only">練習モードです。正解しても間違えても、正解回数は変わりません。完了した問題も出題できます。</p>
     <div class="mode">
       <span class="mode-label">出題数</span>
       <div class="seg" id="mode-seg">
@@ -197,6 +204,7 @@
         <button data-cf="2" onclick="setCountFilter(2)">2回</button>
         <button data-cf="3" onclick="setCountFilter(3)">3回</button>
         <button data-cf="4" onclick="setCountFilter(4)">4回</button>
+        <button data-cf="5" class="practice-only" onclick="setCountFilter(5)">完了</button>
       </div>
     </div>
     <div class="mode">
@@ -246,7 +254,7 @@
         <div class="sub-actions">
           <button class="btn small line" id="btn-dontknow" onclick="dontKnow()">分からない</button>
           <button class="btn small line" id="btn-skip" onclick="skipQuestion()" title="正解回数を変えずに次の問題へ">スキップ</button>
-          <button class="btn small line" id="btn-learned" onclick="markLearned()">覚えた</button>
+          <button class="btn small line main-only" id="btn-learned" onclick="markLearned()">覚えた</button>
           <button class="link" id="btn-edit" onclick="toggleCurrentEdit()">この問題を編集</button>
           <span class="hint" id="hint"></span>
         </div>
@@ -410,19 +418,35 @@
 
   // ---- 画面切り替え ----
   function showView(v) {
-    ['study', 'list', 'add'].forEach(name => {
-      $('view-' + name).hidden = name !== v;
-      $('tab-' + name).setAttribute('aria-selected', String(name === v));
-    });
+    const studyLike = v === 'study' || v === 'practice';
+    if (studyLike && (v === 'practice') !== practice) switchPractice(v === 'practice');
+    ['study', 'list', 'add'].forEach(name => { $('view-' + name).hidden = name !== (studyLike ? 'study' : v); });
+    ['study', 'practice', 'list', 'add'].forEach(name => $('tab-' + name).setAttribute('aria-selected', String(name === v)));
     if (v === 'list') renderList();
-    if (v === 'study' && phase === 'play' && !answered) $('answer').focus();
+    if (studyLike && phase === 'play' && !answered) (revealing ? $('btn-buzz') : $('answer')).focus();
+  }
+
+  // 本番と練習の切り替え：それぞれの途中経過を保存して、もう一方を再開する
+  function switchPractice(on) {
+    if (phase === 'play') saveSession();
+    stopReveal(); pendingClose = null;
+    practice = on;
+    $('view-study').classList.toggle('is-practice', on);
+    $('mode-note').textContent = '';
+    if (!restoreSession()) {
+      if (!practice && countFilter === 5) countFilter = 'all';
+      startChallenge(mode === 'none' ? 10 : mode);
+    }
   }
   function pressed(segId, attr, value) {
     $(segId).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
   }
 
   // ---- 出題形式（通常／早押し） ----
-  const SKEY = 'myQuizSettings', SESSION_KEY = 'myQuizSession';
+  const SKEY = 'myQuizSettings';
+  let practice = false;                       // 練習モード：正解回数を変えない
+  const sessionKey = () => practice ? 'myQuizSessionPractice' : 'myQuizSession';
+  const eligible = q => practice || isActive(q);  // 出題対象（練習では完了も含む）
   const SPEED = { slow: 5, normal: 8, fast: 12 };   // 1秒あたりの文字数
   let settings = { style: 'normal', speed: 'normal' };
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch {}
@@ -500,7 +524,7 @@
     const len = chars().length;
     if (buzzPos >= len) return '全文を見てから答えました';
     let t = `${len}文字中${buzzPos}文字目で押しました`;
-    if (ok) {
+    if (ok && !practice) {
       const had = current.bestBuzz != null && current.bestLen === len;
       if (!had || buzzPos < current.bestBuzz) {
         if (had) t += '（自己ベスト更新）';
@@ -515,8 +539,8 @@
     if (phase !== 'play') t = '';
     else if (revealing) t = 'Spaceで押す　Escで分からない　Shift+Enterでスキップ';
     else if (pendingClose !== null) t = 'Enterで正解にする　Escで不正解にする';
-    else if (answered) t = 'Enterで次の問題　Ctrl+Enterで覚えた';
-    else t = 'Enterで回答　Escで分からない　Shift+Enterでスキップ　Ctrl+Enterで覚えた';
+    else if (answered) t = practice ? 'Enterで次の問題' : 'Enterで次の問題　Ctrl+Enterで覚えた';
+    else t = 'Enterで回答　Escで分からない　Shift+Enterでスキップ' + (practice ? '' : '　Ctrl+Enterで覚えた');
     $('hint').textContent = t;
   }
 
@@ -524,20 +548,20 @@
   function saveSession() {
     if (phase !== 'play') return;
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({
+      localStorage.setItem(sessionKey(), JSON.stringify({
         mode, countFilter, target, done, correct, skipped,
         current: current && !answered ? current.id : null,
         queue: queue.map(q => q.id), wrongs: wrongs.map(q => q.id)
       }));
     } catch {}
   }
-  function clearSession() { localStorage.removeItem(SESSION_KEY); }
+  function clearSession() { localStorage.removeItem(sessionKey()); }
   function restoreSession() {
     let s;
-    try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
+    try { s = JSON.parse(localStorage.getItem(sessionKey())); } catch {}
     if (!s || !Array.isArray(s.queue)) return false;
     const byId = new Map(quizData.map(q => [q.id, q]));
-    const rest = [...(s.current ? [s.current] : []), ...s.queue].map(id => byId.get(id)).filter(q => q && isActive(q));
+    const rest = [...(s.current ? [s.current] : []), ...s.queue].map(id => byId.get(id)).filter(q => q && eligible(q));
     if (!rest.length || s.done >= s.target) { clearSession(); return false; }
     mode = s.mode; countFilter = s.countFilter;
     pressed('mode-seg', 'mode', mode);
@@ -545,20 +569,20 @@
     target = s.target; done = s.done; correct = s.correct; skipped = s.skipped || 0;
     wrongs = (s.wrongs || []).map(id => byId.get(id)).filter(Boolean);
     queue = rest;
-    $('mode-note').textContent = `前回の続きから再開しています（${done}問解答済み）。新しく始めるときは出題数を選んでください`;
+    $('mode-note').textContent = done ? `前回の続きから再開しています（${done}問解答済み）。新しく始めるときは出題数を選んでください` : '';
     nextQuestion();
     return true;
   }
 
   // ---- 出題 ----
   let countFilter = 'all';
-  const inCountFilter = q => countFilter === 'all' || q.count === countFilter;
+  const inCountFilter = q => countFilter === 'all' || (countFilter === 5 ? q.count >= TARGET : q.count === countFilter);
   function setCountFilter(c) { countFilter = c; startChallenge(mode === 'none' ? 10 : mode); }
   function updateCountLabels() {
     $('count-seg').querySelectorAll('button').forEach(b => {
       const c = b.dataset.cf === 'all' ? 'all' : Number(b.dataset.cf);
-      const n = quizData.filter(q => isActive(q) && (c === 'all' || q.count === c)).length;
-      b.innerHTML = `${c === 'all' ? 'すべて' : c + '回'}<span class="fn">${n}問</span>`;
+      const n = quizData.filter(q => eligible(q) && (c === 'all' || (c === 5 ? q.count >= TARGET : q.count === c))).length;
+      b.innerHTML = `${c === 'all' ? 'すべて' : c === 5 ? '完了' : c + '回'}<span class="fn">${n}問</span>`;
     });
     pressed('count-seg', 'cf', countFilter);
   }
@@ -567,14 +591,14 @@
     mode = m;
     pressed('mode-seg', 'mode', m);
     updateCountLabels();
-    const active = quizData.filter(q => isActive(q) && inCountFilter(q));
+    const active = quizData.filter(q => eligible(q) && inCountFilter(q));
     for (let i = active.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [active[i], active[j]] = [active[j], active[i]];
     }
     target = m === 'all' ? active.length : Math.min(m, active.length);
     $('mode-note').textContent = (m !== 'all' && active.length > 0 && active.length < m)
-      ? `${countFilter === 'all' ? '学習中の問題' : `正解回数${countFilter}回の問題`}が${active.length}問なので${active.length}問で出題します` : '';
+      ? `${countFilter === 'all' ? (practice ? '問題' : '学習中の問題') : countFilter === 5 ? '完了した問題' : `正解回数${countFilter}回の問題`}が${active.length}問なので${active.length}問で出題します` : '';
     queue = active.slice(0, target);
     done = 0; correct = 0; wrongs = []; skipped = 0;
     clearSession();
@@ -582,7 +606,7 @@
   }
 
   function retryWrongs() {
-    const list = wrongs.filter(q => quizData.includes(q) && isActive(q));
+    const list = wrongs.filter(q => quizData.includes(q) && eligible(q));
     pressed('mode-seg', 'mode', 'none');
     $('mode-note').textContent = `間違えた${list.length}問だけを出題しています`;
     queue = list.slice(); target = list.length;
@@ -611,17 +635,17 @@
     if (quizData.length === 0) {
       return showState(`<p>まだ問題がありません。</p><button class="btn" onclick="showView('add')">問題を登録する</button>`);
     }
-    if (!quizData.some(isActive) && done === 0) {
+    if (!quizData.some(eligible) && done === 0) {
       return showState(`<p>すべての問題が完了しています。<br>新しい問題を登録するか、一覧で正解回数を0に戻してください。</p><button class="btn line" onclick="showView('list')">一覧を開く</button>`);
     }
     if (target === 0 && done === 0 && countFilter !== 'all') {
-      return showState(`<p>正解回数が${countFilter}回の問題はありません。</p><button class="btn line" onclick="setCountFilter('all')">すべての問題から出題する</button>`);
+      return showState(`<p>${countFilter === 5 ? '完了した問題' : `正解回数が${countFilter}回の問題`}はありません。</p><button class="btn line" onclick="setCountFilter('all')">すべての問題から出題する</button>`);
     }
 
     current = null;
     while (queue.length) {
       const c = queue.shift();
-      if (quizData.includes(c) && isActive(c)) { current = c; break; }
+      if (quizData.includes(c) && eligible(c)) { current = c; break; }
     }
     if (!current || done >= target) return showSummary();
 
@@ -653,7 +677,7 @@
         <button class="btn" onclick="startChallenge(mode === 'none' ? 10 : mode)">新しく出題する</button>`);
     }
     const rate = total ? Math.round(correct / total * 100) : 0;
-    const retryable = wrongs.filter(q => quizData.includes(q) && isActive(q)).length;
+    const retryable = wrongs.filter(q => quizData.includes(q) && eligible(q)).length;
     showState(`<div data-summary></div>
       <p class="big">${correct} / ${total}</p>
       <p>正解しました（${rate}%）${skipped ? `<br><span class="note">スキップした問題：${skipped}問</span>` : ''}</p>
@@ -717,8 +741,9 @@
   function applyCorrect(note) {
     lastWrong = false;
     const b = buzzNote(true);
-    current.count = Math.min(TARGET, current.count + 1);
     correct++;
+    if (practice) { renderResult('正解', 'ok', 'ok', note, b); return; }
+    current.count = Math.min(TARGET, current.count + 1);
     save();
     $('tally-slot').innerHTML = tally(current.count);
     renderResult('正解', 'ok', 'ok', note, b, current.count >= TARGET ? '5回正解したので、この問題は完了です。' : '');
@@ -769,7 +794,7 @@
   // 間違えた・分からないとき：正解回数を1つ減らして記録する
   function penalize() {
     if (!wrongs.includes(current)) wrongs.push(current);
-    if (current.count <= 0) return '';
+    if (practice || current.count <= 0) return '';
     current.count--;
     save();
     $('tally-slot').innerHTML = tally(current.count);
@@ -777,7 +802,7 @@
   }
 
   function markLearned() {
-    if (!current) return;
+    if (!current || practice) return;
     current.count = TARGET;
     save();
     $('tally-slot').innerHTML = tally(TARGET);
